@@ -1,18 +1,18 @@
-# 产物字段结构
+# Artifact schemas
 
-不包含任何基准数据。所有文件均为 JSONL（一行一个 JSON，UTF-8）。
+No benchmark data is included. Every file is JSONL (one JSON object per line, UTF-8).
 
-## `work/pages.jsonl`（切页后，约 173 MB，不随库分发）
+## `work/pages.jsonl` — page-level corpus (~173 MB, not shipped)
 
 ```json
 {"doc_id": "NYSE_SHW_2017/page_0042", "report": "NYSE_SHW_2017",
- "page": 42, "nchars": 3823, "text": "<markdown 页正文>"}
+ "page": 42, "nchars": 3823, "text": "<page markdown>"}
 ```
 
-`doc_id` 与官方 qrels 完全对齐（`<EXCHANGE>_<TICKER>_<YEAR>/page_%04d`，页号 0 基）。
-自检：494 份报告 / 47,820 页 / qrels 条目 0 缺失。
+`doc_id` aligns exactly with the official qrels (`<EXCHANGE>_<TICKER>_<YEAR>/page_%04d`, page index
+0-based). Self-check: 494 reports / 47,820 pages / 0 missing qrels entries.
 
-## 官方 queries 文件（自备，见 README）
+## Official queries file (you supply it — see README)
 
 ```json
 {"query_id": "SHW_accounts_receivable_2017", "query_text": "...", "answer_value": 2104600000.0,
@@ -22,9 +22,11 @@
            {"doc_id": "NYSE_SHW_2017/page_0042", "relevance": 2}]}
 ```
 
-`relevance`：0 = 不相关，1 = 上下文提及，2 = 主源页。每题的 qrels 是被挖掘并判定的**候选页**（中位 9 条），不是全页标注——未判定页按 trec_eval 惯例视为不相关。
+`relevance`: 0 = not relevant, 1 = contextual mention, 2 = primary source. The qrels list is the set
+of **mined and graded candidate pages** for that query (median 9) — not a full-corpus annotation;
+per trec_eval convention, unjudged pages count as irrelevant.
 
-## `results/runs_*.jsonl`（我们的排序，**已去掉 qrels**）
+## `results/runs_*.jsonl` — our rankings (qrels stripped)
 
 ```json
 {"query_id": "SHW_accounts_receivable_2017", "report": "NYSE_SHW_2017",
@@ -32,20 +34,22 @@
  "n_pages": 86}
 ```
 
-`rank` 是该报告内的页排序（前 20）。配合官方 qrels 即可用 `code/rescore.py` 重算全部指标。
+`rank` is the page ordering within that report (top 20). Combine with the official qrels and run
+`code/rescore.py` to recompute every metric.
 
-## `results/e2e_pair.jsonl`（端到端配对实验）
+## `results/e2e_pair.jsonl` — the paired end-to-end experiment
 
 ```json
 {"query_id": "...", "arm": "A|B", "gold": 2104600000.0, "pred": 2104555000.0,
  "raw": "ANSWER: 2104555000", "rel_err": 2.1e-05,
  "ok1pct": true, "ok005pct": true, "prompt_chars": 420318, "error": null,
- "reply_tail": "<回复末尾 160 字符>"}
+ "reply_tail": "<last 160 chars of the reply>"}
 ```
 
-A 臂喂整份报告，B 臂喂检索出的前 5 页；两臂同模型、同 prompt、同判分。
+Arm A receives the full report, arm B the top 5 retrieved pages — same model, same prompt, same
+scoring.
 
-## `results/metrics.json`（由 `code/rescore.py` 生成）
+## `results/metrics.json` — produced by `code/rescore.py`
 
 ```json
 {"thresholds": {
@@ -57,11 +61,12 @@ A 臂喂整份报告，B 臂喂检索出的前 5 页；两臂同模型、同 pro
               "B": {"n": 100, "ok1pct": 71.0, "ok005pct": 61.0}}}
 ```
 
-## ColBERT 索引（`work/colbert_vecs.f16` + `colbert_meta.jsonl`，9 GB，不随库分发）
+## ColBERT index (`work/colbert_vecs.f16` + `colbert_meta.jsonl`, 9 GB, not shipped)
 
 ```
-colbert_vecs.f16   连续 fp16 [总token, 128]   —— 每个 token 一个 128 维向量
-colbert_meta.jsonl {"doc_id": "...", "report": "...", "page": 42, "start": 123456, "n": 774}
+colbert_vecs.f16    contiguous fp16 [total_tokens, 128]  — one 128-d vector per token
+colbert_meta.jsonl  {"doc_id": "...", "report": "...", "page": 42, "start": 123456, "n": 774}
 ```
 
-`start`/`n` 是该页在向量文件里的区间；打分时对 query 的每个 token 在页内所有 token 上取最大相似度再求和（MaxSim）。
+`start`/`n` locate each page's token block inside the vector file. Scoring is MaxSim: for every
+query token take the maximum similarity over the page's tokens, then sum over query tokens.

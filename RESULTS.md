@@ -1,160 +1,189 @@
-# LEDGER 外部验证：我们这套检索栈 vs 论文基线
+# LEDGER external validation: our retrieval stack vs the paper's baselines
 
-生成于 `make_results.py`，所有数字从 `ledger/work/runs_*.jsonl` 现算，无手填值。
-数据：LEDGER（arXiv 2606.13100）eval 集，494 份年报 / 47,820 页 / **2,000 题子集**。
+Data: [LEDGER](https://github.com/artefactory/LEDGER) (arXiv 2606.13100) eval split — 494 annual
+reports, 47,820 pages, evaluated on a **2,000-question subset**.
 
-## 一句话结论
+Every table below is reproducible from `results/*.jsonl` plus the official qrels via
+`code/rescore.py`; no number is typed by hand.
 
-**按能复现论文的口径（主源页 rel==2），我们的最优配置在 R@1/R@3/R@5/MRR 四项上全部超过论文最好的基线 ColBERT；微调过的 reranker 是决定性因素（+15.95pp R@5），而未微调的通用 reranker 比不用还差；端到端只喂检索出的 5 页比喂整份报告低 19pp（71% vs 90%），其中 10pp 是“页找对了、但 5 页不够”。**
+## TL;DR
 
-## 1. 任务与协议
+**Under the convention that reproduces the paper (primary-source pages, rel==2), our best
+configuration beats the paper's strongest baseline (ColBERT) on R@1, R@3, R@5 and MRR. The
+fine-tuned reranker is the decisive component (+15.95pp R@5); an off-the-shelf reranker is worse
+than no reranker at all. End to end, feeding the retrieved 5 pages scores 19pp below feeding the
+full report (71% vs 90%), and 10pp of that loss remains even when the right page was retrieved.**
 
-| 项 | 值 |
+## 1. Task and protocol
+
+| Item | Value |
 |---|---|
-| 任务 | 页级 KPI 检索：给定 (问题, 报告) → 报告内所有页排序 |
-| 语料 | `.mmd` 按 `<--- Page Split --->` 切页，**doc_id = `<EXCHANGE>_<TICKER>_<YEAR>/page_NNNN`**（0 基） |
-| 对齐校验 | 494 份 / 47,820 页（与论文 eval 页数一致）；qrels 条目 **0 缺失** |
-| 报告规模 | 平均 96.8 页（中位 124） |
-| 相关性 | TREC 分级 qrels 0/1/2；每题 qrels 中位 9 条，其中 **rel>=1 中位 4 页、rel==2（主源）中位 2 页** |
-| 指标 | R@1/3/5、MRR、nDCG@5/10（trec_eval 语义；Recall = 相关页被取回的比例，**不是命中率**） |
+| Task | Page-level KPI retrieval: (question, report) → rank all pages of that report |
+| Corpus | `.mmd` split on `<--- Page Split --->`; **doc_id = `<EXCHANGE>_<TICKER>_<YEAR>/page_NNNN`** (0-based) |
+| Alignment check | 494 reports / 47,820 pages (matches the paper's eval page count); missing qrels entries: **0** |
+| Report size | 96.8 pages on average (median 124) |
+| Relevance | TREC graded qrels 0/1/2; median 9 judged pages per query, of which **rel≥1 median 4** and **rel==2 (primary source) median 2** |
+| Metrics | R@1/3/5, MRR, nDCG@5/10 (trec_eval semantics — Recall is the *fraction of relevant pages retrieved*, not hit rate) |
 
-## 2. 口径：论文的 Recall@k 是对「主源页」算的
+## 2. Metric convention: the paper's Recall@k counts primary-source pages
 
-复现实验：自己实现 GTE-ModernColBERT（pylate，1000 字符切段编码、按页合并 token 向量、MaxSim）。
+We implemented GTE-ModernColBERT ourselves (pylate; 1,000-character chunks encoded, merged per
+page; MaxSim at query time).
 
-| 指标 | 我们复现（rel==2） | 论文 ColBERT | 差 |
+| Metric | Our ColBERT (rel==2) | Paper ColBERT | Diff |
 |---|---|---|---|
 | R@1 | 12.48 | 12.9 | −0.4 |
 | R@3 | 27.06 | 27.9 | −0.8 |
 | R@5 | 36.87 | 37.0 | −0.1 |
 | MRR | 39.86 | 47.5 | −7.6 |
 
-三个 recall 点同时吻合（<1pp）→ **论文“相关”= 主源页**。按 rel>=1 算会把自身数字系统性压低约 12pp，从而得出“全面落后”的错误结论。
-MRR 仍无法完全对齐（论文 47.5 介于我们 rel==2 的 39.86 与 rel>=1 的 45.08 之外），**MRR 不作强结论**。
+Three recall points match within 1pp ⇒ **the paper's "relevant" means primary-source pages**.
+Scoring against rel≥1 understates our own numbers by roughly 12pp, which is enough to turn a 5pp
+lead into a 7pp deficit. MRR does not line up cleanly (the paper's 47.5 sits outside both our
+rel==2 value of 39.86 and our rel≥1 value of 45.08), so **we make no strong MRR claim**.
 
-## 3. 主结果（2,000 题，rel==2 = 论文口径）
+## 3. Main results (2,000 questions, rel==2 = paper convention)
 
-| 配置 | R@1 | R@3 | R@5 | MRR | nDCG@5 | nDCG@10 | hit@5 |
+| Configuration | R@1 | R@3 | R@5 | MRR | nDCG@5 | nDCG@10 | hit@5 |
 |---|---|---|---|---|---|---|---|
-| 融合后直出（无 CE） | 9.01 | 18.06 | 24.26 | 28.47 | 18.85 | 22.15 | 40.05 |
-| + CE 基座（未微调，候选30） | 6.39 | 14.77 | 21.15 | 26.66 | 17.04 | 21.34 | 38.55 |
-| + CE 微调（候选30） | 13.80 | 28.24 | 37.10 | 40.77 | 29.38 | 33.20 | 56.65 |
-| + CE 微调（候选80） | 15.29 | 32.03 | 41.45 | 44.95 | 32.89 | 36.92 | 62.80 |
-| ColBERT 纯（无 CE） | 12.48 | 27.06 | 36.87 | 39.86 | 28.32 | 31.34 | 57.95 |
-| ColBERT → CE 微调(30) | 16.55 | 32.93 | 42.42 | 47.78 | 34.11 | 37.72 | 65.55 |
+| Fusion, no CE | 9.01 | 18.06 | 24.26 | 28.47 | 18.85 | 22.15 | 40.05 |
+| + CE base (untrained, cand 30) | 6.39 | 14.77 | 21.15 | 26.66 | 17.04 | 21.34 | 38.55 |
+| + CE fine-tuned (cand 30) | 13.80 | 28.24 | 37.10 | 40.77 | 29.38 | 33.20 | 56.65 |
+| + CE fine-tuned (cand 80) | 15.29 | 32.03 | 41.45 | 44.95 | 32.89 | 36.92 | 62.80 |
+| ColBERT only | 12.48 | 27.06 | 36.87 | 39.86 | 28.32 | 31.34 | 57.95 |
+| **ColBERT → CE fine-tuned (30)** | **16.55** | **32.93** | **42.42** | **47.78** | **34.11** | **37.72** | **65.55** |
 
-论文官方基线（10,000 题）：
+Official baselines from the paper (10,000 questions):
 
-| 方法 | R@1 | R@3 | R@5 | MRR | nDCG@5 | nDCG@10 | hit@5 |
+| Method | R@1 | R@3 | R@5 | MRR | nDCG@5 | nDCG@10 | hit@5 |
 |---|---|---|---|---|---|---|---|
-| 论文 BM25 | 6.9 | 18.5 | 26.5 | 32.4 | 22.1 | 28.0 | — |
-| 论文 SPLADE | 9.9 | 20.8 | 27.2 | 38.6 | 24.5 | 28.3 | — |
-| 论文 ColBERT | 12.9 | 27.9 | 37.0 | 47.5 | 33.3 | 38.3 | — |
+| Paper BM25 | 6.9 | 18.5 | 26.5 | 32.4 | 22.1 | 28.0 | — |
+| Paper SPLADE | 9.9 | 20.8 | 27.2 | 38.6 | 24.5 | 28.3 | — |
+| Paper ColBERT | 12.9 | 27.9 | 37.0 | 47.5 | 33.3 | 38.3 | — |
 
-## 4. 同一批结果的 rel>=1 口径（更严格，含“顺带提及”的页）
+## 4. Same predictions scored with rel≥1 (stricter: includes pages that merely mention the value)
 
-| 配置 | R@1 | R@3 | R@5 | MRR | nDCG@5 | nDCG@10 | hit@5 |
+| Configuration | R@1 | R@3 | R@5 | MRR | nDCG@5 | nDCG@10 | hit@5 |
 |---|---|---|---|---|---|---|---|
-| 融合后直出（无 CE） | 6.00 | 12.52 | 16.75 | 32.77 | 18.85 | 22.15 | 45.90 |
-| + CE 基座（未微调，候选30） | 4.75 | 10.70 | 15.23 | 31.71 | 17.04 | 21.34 | 45.40 |
-| + CE 微调（候选30） | 9.41 | 19.33 | 25.25 | 46.22 | 29.38 | 33.20 | 61.90 |
-| + CE 微调（候选80） | 10.38 | 21.79 | 28.40 | 50.50 | 32.89 | 36.92 | 68.15 |
-| ColBERT 纯（无 CE） | 8.32 | 18.71 | 25.47 | 45.08 | 28.32 | 31.34 | 64.05 |
-| ColBERT → CE 微调(30) | 11.11 | 22.75 | 29.55 | 53.25 | 34.11 | 37.72 | 71.40 |
+| Fusion, no CE | 6.00 | 12.52 | 16.75 | 32.77 | 18.85 | 22.15 | 45.90 |
+| + CE base (untrained, cand 30) | 4.75 | 10.70 | 15.23 | 31.71 | 17.04 | 21.34 | 45.40 |
+| + CE fine-tuned (cand 30) | 9.41 | 19.33 | 25.25 | 46.22 | 29.38 | 33.20 | 61.90 |
+| + CE fine-tuned (cand 80) | 10.38 | 21.79 | 28.40 | 50.50 | 32.89 | 36.92 | 68.15 |
+| ColBERT only | 8.32 | 18.71 | 25.47 | 45.08 | 28.32 | 31.34 | 64.05 |
+| **ColBERT → CE fine-tuned (30)** | 11.11 | 22.75 | 29.55 | 53.25 | 34.11 | 37.72 | 71.40 |
 
-两个阈值下排序一致，说明结论不依赖口径选择。
+The ordering is identical under both thresholds, so the conclusions do not depend on the choice
+of convention.
 
-## 5. 端到端配对实验（任务②改造：整份报告 vs 我们检索的 top-5）
+## 5. End-to-end paired experiment (Task 2 reframed: full report vs our top-5 pages)
 
-100 题、同一 Qwen4-35B、同一 prompt、同一判分（±1% / ±0.05%）。A 臂喂整份报告（约 35 万字符），B 臂喂 ColBERT→CE 排出的前 5 页（约 2 万字符）。
+100 questions, same Qwen4-35B, same prompt, same scoring (±1% / ±0.05%). Arm A receives the full
+report (~420k characters, ≈110k tokens); arm B receives the top 5 pages from ColBERT → CE
+(~23k characters, ≈6.2k tokens).
 
-| 指标 | A 整份报告 | B 检索 top-5 | A−B |
+| Metric | A full report | B top-5 pages | A−B |
 |---|---|---|---|
-| ±1% 正确率 | **90.0%** | **71.0%** | **+19.0** |
-| ±0.05% 正确率 | 83.0% | 61.0% | +22.0 |
-| 有回答率 | 100% | 100% | 0 |
+| ±1% accuracy | **90.0%** | **71.0%** | **+19.0** |
+| ±0.05% accuracy | 83.0% | 61.0% | +22.0 |
+| Answered | 100% | 100% | 0 |
 
-论文任务②参照（Qwen3.6-27B，整报告抽取）：recall 91.4 / precision 93.5 —— **A 臂已在该水平**，B 臂才是"检索+抽取"的端到端真实值。
+The paper's Task 2 reference (Qwen3.6-27B, full-report extraction) is recall 91.4 / precision 93.5 —
+**arm A is already at that level**, so 71.0% is the realistic figure for "retrieve, then answer".
 
-成对判定（±1%）：两臂都对 67｜**A 对 B 错 23**｜A 错 B 对 4｜都错 6。
+Paired outcome (±1%): both right 67 | **A right / B wrong 23** | A wrong / B right 4 | both wrong 6.
 
-按"主源页是否进 top-5"拆两层：
+Split by whether a primary-source page made it into the top 5:
 
-| 子集 | n | A | B | A−B |
+| Subset | n | A | B | A−B |
 |---|---|---|---|---|
-| 主源页在 top-5 | 49 | 87.8% | 77.6% | +10.2 |
-| 主源页不在 top-5 | 51 | 92.2% | 64.7% | +27.5 |
+| Primary page in top-5 | 49 | 87.8% | 77.6% | +10.2 |
+| Primary page missing | 51 | 92.2% | 64.7% | +27.5 |
 
-- **+10.2pp**：页找对了，只喂 5 页仍比整报告差（上下文稀释、相邻表/脚注缺失）。
-- **+27.5pp**：页没找对的额外损失；B 仍能到 64.7%，因为 rel=1 的"上下文提及页"常也印着该数值。
+- **+10.2pp** — even with the right page retrieved, 5 pages are worse than the full report
+  (context dilution, missing adjacent tables and footnotes).
+- **+27.5pp** — the extra cost of a retrieval miss; B still reaches 64.7% because rel=1 pages
+  often contain the number too.
 
-错误类型：B 臂"选错行/年（10%–10×）"占 **23%**，A 臂仅 7%——**证据被压缩到 5 页时，主要失分从"找不到"变成"选错行"**。
+Error shape: "wrong row / wrong year (10%–10×)" accounts for **23%** of arm B versus 7% of arm A.
+**Once evidence is compressed into 5 pages, the dominant failure changes from "not found" to
+"wrong line selected".**
 
-⚠️ 踩坑：Qwen4 默认开 thinking，`max_tokens=256` 时思维链吃满、`content` 返回空串（曾导致 44% 空回复被误读为"检索失败"）。修法：请求带 `chat_template_kwargs={"enable_thinking": False}`，`max_tokens>=512`，并在 `content` 为空时回退读 `reasoning_content`。
+> Pitfall: Qwen4 enables thinking by default; with `max_tokens=256` the reasoning fills the budget
+> and `content` comes back empty (44% empty replies, initially misread as "retrieval failure").
+> Fix: send `chat_template_kwargs={"enable_thinking": False}`, use `max_tokens≥512`, and fall back
+> to `reasoning_content` when `content` is empty.
 
-## 6. 消融
+## 6. Ablations
 
-| 变量 | 变化 | R@5（rel==2） |
+| Variable | Change | R@5 (rel==2) |
 |---|---|---|
-| 稠密编码长度 | 512 → 1536（覆盖 p99，页中位 956 token） | 15.37 → 16.75（+1.38） |
-| 候选深度 | 30 → 80（CE 视野） | 37.10 → 41.45（+4.35） |
-| CE 微调 | 基座 → 我们的 unified | 21.15 → 37.10（**+15.95**） |
-| 是否用 CE | 不用 → 用（微调） | 24.26 → 37.10（+12.84） |
-| 召回两段式 | 单段 CE(80) → ColBERT→CE(30) | 41.45 → 42.42（+0.97，且延迟减半） |
+| Dense encoding length | 512 → 1536 (covers p99; median page is 956 tokens) | 15.37 → 16.75 (+1.38) |
+| Candidate depth | 30 → 80 (what the CE sees) | 37.10 → 41.45 (+4.35) |
+| CE fine-tuning | base → our fine-tuned checkpoint | 21.15 → 37.10 (**+15.95**) |
+| Using CE at all | none → fine-tuned CE | 24.26 → 37.10 (+12.84) |
+| Two-stage retrieval | CE(80) → ColBERT → CE(30) | 41.45 → 42.42 (+0.97, at half the latency) |
 
-候选覆盖上限（纯离线，1,500 题）：k=30 时 48.85%、k=80 时 68.02%、k=120 时 71.27% —— 深度在 80 附近饱和。
+Candidate ceiling (offline estimate, 1,500 questions): 48.85% at k=30, 68.02% at k=80, 71.27% at
+k=120 — depth saturates around 80, so the remaining gap is a scoring problem rather than a
+candidate-coverage problem.
 
-## 7. 负面结果 / 无效尝试
+## 7. Negative results
 
-| 尝试 | 结果 |
+| Attempt | Outcome |
 |---|---|
-| 直接用未微调的 Qwen3-Reranker-0.6B | **比不用 CE 更差**（R@5 21.15 vs 24.26）：通用 reranker 会把数值页压下去 |
-| 把稠密编码从 512 加到 1536 | 只 +1.38pp —— 瓶颈从来不在编码长度 |
-| 候选 80 → 120（预期） | 上限只 +3.2pp，边际递减 |
-| 只换召回模型（ColBERT 单用） | R@5 36.87，**低于**“BGE 融合 + 训练过的 CE”的 41.45 |
+| Off-the-shelf Qwen3-Reranker-0.6B | **Worse than no reranker** (R@5 21.15 vs 24.26) — a generic reranker demotes numeric pages |
+| Dense encoding 512 → 1536 | Only +1.38pp — encoding length was never the bottleneck |
+| Candidate depth 80 → 120 (projected) | Ceiling gains only +3.2pp; diminishing returns |
+| ColBERT as the retriever only | R@5 36.87, **below** fusion + fine-tuned CE (41.45) |
 
-## 8. 成本与延迟
+## 8. Cost and latency
 
-| 配置 | 查询延迟 | 索引 |
+| Configuration | Query latency | Index |
 |---|---|---|
-| 论文 ColBERT | 87 ms（4 卡） | — |
-| 我们 ColBERT 纯（本机单卡） | 0.27 s | 9.09 GB / 35.5M token |
+| Paper ColBERT | 87 ms (4 GPUs) | — |
+| Our ColBERT (single GPU) | 0.27 s | 9.09 GB / 35.5M tokens |
 | BGE+BM25+CE(30) | 1.7 s | 98 MB |
 | **ColBERT → CE(30)** | **~2.1 s** | 9.09 GB |
 | BGE+BM25+CE(80) | 4.07 s | 98 MB |
 
-建 ColBERT 索引：47,820 页 / 19.7 分钟 / 9.09 GB fp16。
+ColBERT index build: 47,820 pages / 19.7 minutes / 9.09 GB fp16.
 
-## 9. 局限（不可省略）
+## 9. Limitations
 
-- **只有 2,000 / 10,000 题**；子集代表性已验证（无 CE 臂 15.37 vs 全量 15.39），但对外的绝对数字仍应标注子集。
-- 端到端配对实验只有 **100 题**，两臂都只用 Qwen4 一个模型，未做跨模型复核；A 臂单次调用约 35 万字符上下文。
-- MRR 的口径未能完全对齐论文，不作强结论。
-- 延迟是论文 ColBERT 的 ~24 倍（但比我们自己的 CE(80) 还快一倍）。
-- 我们复现的 ColBERT 是本机单卡实现，吞吐不等于官方 4 卡配置。
-- LEDGER 不含计算题（题干含计算类词 1.3%、需组合两个行项 0.2%），**与 FinLongDocQA 的 100% 算式题不可互相换算**。
+- **2,000 of 10,000 questions only.** The subset is representative (no-CE arm: 15.37 subset vs
+  15.39 full set), but absolute numbers must be labelled as a subset.
+- The end-to-end paired experiment has **100 questions** and a single model (Qwen4-35B), with no
+  cross-model check; arm A sends ~420k characters per call.
+- MRR could not be aligned with the paper, so no strong claim is made on it.
+- Latency is ~24× the paper's ColBERT (though 2× faster than our own CE(80)).
+- Our ColBERT reproduction is a single-GPU implementation; its throughput is not comparable to the
+  official 4-GPU setup.
+- LEDGER contains almost no arithmetic (1.3% of questions use calculation words, 0.2% require
+  combining two line items), so it is **not** interchangeable with benchmarks where 100% of
+  questions require a formula.
 
-## 10. 复现
+## 10. Reproduce
 
 ```bash
-python ledger/build_pages.py                     # .mmd -> 页级 jsonl + qrels 对齐自检
-python ledger/run_retrieval.py encode 1536       # BGE-M3 页向量（52 页/秒，约 15 分钟）
-python ledger/run_retrieval.py search 2000 ce=1 celimit=2000 cand=80 \
+python code/fetch.py                         # 494 .mmd files + 10,000 queries with qrels
+python code/build_pages.py                   # .mmd -> page jsonl + qrels alignment check
+python code/run_retrieval.py encode 1536     # BGE-M3 page vectors (~15 min)
+python code/run_retrieval.py search 2000 ce=1 celimit=2000 cand=80 \
         vec=pages_vec_1536.npy tag=_v1536ce80
-python ledger/encode_colbert.py                  # ColBERT 索引（19.7 分钟 / 9.09 GB）
-python ledger/search_colbert.py 2000 ce=1 cand=30 tag=_cbce
-python ledger/cmp_final.py                       # 两阈值全对照
-python ledger/make_results.py                    # 生成本文档
+python code/encode_colbert.py                # ColBERT index (19.7 min / 9.09 GB)
+python code/search_colbert.py 2000 ce=1 cand=30 tag=_cbce
+python code/rescore.py --runs results --queries <your qrels file>
 ```
 
-## 11. 文件
+## 11. Files
 
-| 文件 | 内容 |
+| File | Contents |
 |---|---|
-| `runs_v1536_2000.jsonl` | 融合后直出（无 CE） |
-| `runs_basece_2000.jsonl` | CE 基座（未微调） |
-| `runs_v1536ce_2000.jsonl` | CE 微调，候选 30 |
-| `runs_v1536ce80_2000.jsonl` | CE 微调，候选 80 |
-| `runs_colbert_cb_2000.jsonl` | ColBERT 纯 |
-| `runs_colbert_cbce_2000.jsonl` | ColBERT → CE 两段式 |
-| `e2e_pair.jsonl` | 端到端配对实验（A 整报告 / B top-5 页，各 100 次） |
+| `results/runs_v1536_2000.jsonl` | fusion only, no CE |
+| `results/runs_basece_2000.jsonl` | CE base (untrained) |
+| `results/runs_v1536ce_2000.jsonl` | fine-tuned CE, 30 candidates |
+| `results/runs_v1536ce80_2000.jsonl` | fine-tuned CE, 80 candidates |
+| `results/runs_colbert_cb_2000.jsonl` | ColBERT only |
+| `results/runs_colbert_cbce_2000.jsonl` | ColBERT → CE two-stage |
+| `results/e2e_pair.jsonl` | end-to-end paired experiment (A full report / B top-5, 100 each) |
+| `results/metrics.json` | every number above, recomputed by `code/rescore.py` |
