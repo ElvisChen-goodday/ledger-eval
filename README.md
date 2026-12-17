@@ -48,7 +48,7 @@ accounts for 23% of the 5-page arm versus 7% of the full-report arm.
 ## Repository layout
 
 ```
-code/      fetching, page splitting, both retrievers, scoring, diagnostics (15 scripts)
+code/      fetching, page splitting, both retrievers, scoring, diagnostics (12 scripts)
 results/   per-arm rankings (no benchmark labels), the paired end-to-end run, metrics.json
 samples/   field schemas for every intermediate artifact
 RESULTS.md full report: ablations, negative results, reproduction commands
@@ -77,13 +77,16 @@ python code/encode_colbert.py      # 47,820 pages / 35.5M tokens / 9.09 GB / ~20
 python code/search_colbert.py 2000 ce=1 cand=30 tag=_cbce
 
 # 4) recompute every metric (reads rankings + official labels only, runs no model)
-python code/rescore.py --runs results --queries <your qrels file>
+python code/rescore.py --runs results --queries ledger/work/queries.jsonl
 ```
 
 `rescore.py` is the script that produced `results/metrics.json` — **every number in this repository
 can be recomputed that way**; nothing is hand-entered.
 
-### Preparing the official labels
+### Official labels: fallback path
+
+`code/fetch.py` already writes `ledger/work/queries.jsonl` (the 10,000 rows with `qrels`).
+If the datasets-server API is unreachable, read the parquet shards directly instead:
 
 ```python
 from huggingface_hub import HfFileSystem
@@ -91,12 +94,14 @@ import pyarrow.parquet as pq, json
 fs = HfFileSystem()
 cols = ["query_id", "query_text", "answer_value", "company_name", "kpi", "ticker",
         "year", "exchange", "industry", "source", "tag", "qrels"]
-with fs.open("datasets/artefactory/ledger-long-context-KPI-QA/eval/data-00000-of-00010.parquet", "rb") as f:
-    t = pq.ParquetFile(f).read(columns=cols)   # repeat for all ten shards
-    # do NOT use eval/data.parquet: old schema, no qrels column
-with open("ledger_queries.jsonl", "w", encoding="utf-8") as g:
-    for r in t.to_pylist():
-        g.write(json.dumps(r, ensure_ascii=False) + "\n")
+base = "datasets/artefactory/ledger-long-context-KPI-QA/eval"
+# do NOT use eval/data.parquet: old schema, no qrels column
+with open("ledger/work/queries.jsonl", "w", encoding="utf-8") as g:
+    for i in range(10):
+        with fs.open(f"{base}/data-{i:05d}-of-00010.parquet", "rb") as f:
+            t = pq.ParquetFile(f).read(columns=cols)
+        for r in t.to_pylist():
+            g.write(json.dumps(r, ensure_ascii=False) + "\n")
 ```
 
 ## Limitations

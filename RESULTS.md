@@ -172,7 +172,7 @@ python code/run_retrieval.py search 2000 ce=1 celimit=2000 cand=80 \
         vec=pages_vec_1536.npy tag=_v1536ce80
 python code/encode_colbert.py                # ColBERT index (19.7 min / 9.09 GB)
 python code/search_colbert.py 2000 ce=1 cand=30 tag=_cbce
-python code/rescore.py --runs results --queries <your qrels file>
+python code/rescore.py --runs results --queries ledger/work/queries.jsonl
 ```
 
 ## 11. Files

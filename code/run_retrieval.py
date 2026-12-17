@@ -5,7 +5,7 @@
 官方基线：BM25 / SPLADE / ColBERT（Recall@k、MRR、nDCG@5/10）
 
 用法：
-  python run_retrieval.py encode   # 页向量（47480 页，约 10 分钟）
+  python run_retrieval.py encode   # 页向量（47820 页，约 10 分钟）
   python run_retrieval.py search   # 检索 + 打分（约 30 分钟）
   python run_retrieval.py all
 """
