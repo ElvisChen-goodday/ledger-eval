@@ -123,9 +123,11 @@ Error shape: "wrong row / wrong year (10%–10×)" accounts for **23%** of arm B
 | Using CE at all | none → fine-tuned CE | 24.26 → 37.10 (+12.84) |
 | Two-stage retrieval | CE(80) → ColBERT → CE(30) | 41.45 → 42.42 (+0.97, at half the latency) |
 
-Candidate ceiling (offline estimate, 1,500 questions): 48.85% at k=30, 68.02% at k=80, 71.27% at
-k=120 — depth saturates around 80, so the remaining gap is a scoring problem rather than a
-candidate-coverage problem.
+Candidate ceiling (`results/candidate_recall.json`, 2,000 questions, fused ranking without CE,
+`rel>=1`): 49.21% at k=30, 68.11% at k=80, 71.14% at k=120 — depth saturates around 80 (the
+last +40 candidates buy +3.0pp of ceiling), so the remaining gap is a scoring problem rather
+than a candidate-coverage problem. Under `rel==2`: 68.18% / 92.31% / 96.20%. The same file
+keeps the first-1,500 prefix (48.85% / 68.02% / 71.27%), the figures an earlier draft quoted.
 
 ## 7. Negative results
 
@@ -133,7 +135,7 @@ candidate-coverage problem.
 |---|---|
 | Off-the-shelf Qwen3-Reranker-0.6B | **Worse than no reranker** (R@5 21.15 vs 24.26) — a generic reranker demotes numeric pages |
 | Dense encoding 512 → 1536 | Only +1.38pp — encoding length was never the bottleneck |
-| Candidate depth 80 → 120 (projected) | Ceiling gains only +3.2pp; diminishing returns |
+| Candidate depth 80 → 120 | Ceiling gains only +3.0pp (`rel>=1`: 68.11 → 71.14; `rel==2`: 92.31 → 96.20); diminishing returns |
 | ColBERT as the retriever only | R@5 36.87, **below** fusion + fine-tuned CE (41.45) |
 
 ## 8. Cost and latency
@@ -173,6 +175,7 @@ python code/run_retrieval.py search 2000 ce=1 celimit=2000 cand=80 \
 python code/encode_colbert.py                # ColBERT index (19.7 min / 9.09 GB)
 python code/search_colbert.py 2000 ce=1 cand=30 tag=_cbce
 python code/rescore.py --runs results --queries ledger/work/queries.jsonl
+python code/cand_recall.py 2000              # -> results/candidate_recall.json
 ```
 
 ## 11. Files
@@ -187,3 +190,4 @@ python code/rescore.py --runs results --queries ledger/work/queries.jsonl
 | `results/runs_colbert_cbce_2000.jsonl` | ColBERT → CE two-stage |
 | `results/e2e_pair.jsonl` | end-to-end paired experiment (A full report / B top-5, 100 each) |
 | `results/metrics.json` | every number above, recomputed by `code/rescore.py` |
+| `results/candidate_recall.json` | candidate ceiling (fused top-k before CE), `code/cand_recall.py`, 2,000 questions, both thresholds + 1,500 prefix |
