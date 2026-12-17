@@ -217,4 +217,4 @@ python code/cand_recall.py 2000              # -> results/candidate_recall.json
 | `results/e2e_pair.jsonl` | end-to-end paired experiment (A full report / B top-5, 100 each) |
 | `results/metrics.json` | §3/§4 retrieval tables + end-to-end headline rates, written by `code/rescore.py` |
 | `results/candidate_recall.json` | candidate ceiling (fused top-k before CE), `code/cand_recall.py`, 2,000 questions, both thresholds + 1,500 prefix |
-| `results/full10k_dense512_noce.jsonl` | 512-token fusion-only rankings for all 10,000 questions (qrels stripped): subset-vs-full check; name is outside the `runs_*.jsonl` glob so `rescore.py` ignores it |
+| `results/full10k_dense512_noce.jsonl` | 512-token fusion-only rankings for all 10,000 questions (qrels stripped): subset-vs-full check; not listed in `rescore.py`'s `FILES` map, so `rescore.py` ignores it |
