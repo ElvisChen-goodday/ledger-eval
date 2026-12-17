@@ -87,6 +87,8 @@ python code/search_colbert.py 2000 ce=1 cand=30 tag=_cbce
 
 # 4) recompute every metric (reads rankings + official labels only, runs no model)
 python code/rescore.py --runs results --queries ledger/work/queries.jsonl
+python code/diag_e2e.py --queries ledger/work/queries.jsonl
+python verify_results.py --queries ledger/work/queries.jsonl
 ```
 
 `rescore.py` is the script that produced `results/metrics.json` (the main tables and the
@@ -94,6 +96,8 @@ end-to-end headline rates). Other numbers in `RESULTS.md` come from `code/score_
 counts, error buckets), `code/diag_e2e.py` (top-5 subset split), `code/cand_recall.py`
 (`results/candidate_recall.json`) and `results/full10k_dense512_noce.jsonl` (subset-vs-full
 check). Latency and page-token figures are single-machine measurements, not script output.
+`verify_results.py` re-checks these numbers against the shipped files (stdlib only; `--queries`
+adds the qrels-dependent checks).
 
 The end-to-end script talks to any OpenAI-compatible server serving Qwen4-35B-A3B:
 `Q4_BASE=http://host:8000/v1 Q4_KEY=... python code/e2e_pair.py` (set `Q4_MODEL` if the served

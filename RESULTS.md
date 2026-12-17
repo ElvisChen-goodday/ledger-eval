@@ -9,7 +9,9 @@ the official qrels. The paired counts and error buckets in §5 come from `code/s
 the top-5 subset split from `code/diag_e2e.py`, the candidate ceiling from `code/cand_recall.py`
 (`results/candidate_recall.json`), and the full-scale representativeness check from
 `results/full10k_dense512_noce.jsonl`. Latency (§8) and page token-length figures are
-single-machine measurements, not produced by a shipped script.
+single-machine measurements, not produced by a shipped script. `verify_results.py` re-checks
+every number quoted here against those files (stdlib only; `--queries` adds the qrels-dependent
+checks).
 
 ## TL;DR
 
@@ -202,6 +204,8 @@ python code/encode_colbert.py                # ColBERT index (19.7 min / 9.09 GB
 python code/search_colbert.py 2000 ce=1 cand=30 tag=_cbce
 python code/rescore.py --runs results --queries ledger/work/queries.jsonl
 python code/cand_recall.py 2000              # -> results/candidate_recall.json
+python code/diag_e2e.py --queries ledger/work/queries.jsonl   # -> results/e2e_subset.json
+python verify_results.py --queries ledger/work/queries.jsonl  # docs vs results/ (stdlib only)
 ```
 
 ## 11. Files
@@ -217,4 +221,5 @@ python code/cand_recall.py 2000              # -> results/candidate_recall.json
 | `results/e2e_pair.jsonl` | end-to-end paired experiment (A full report / B top-5, 100 each) |
 | `results/metrics.json` | §3/§4 retrieval tables + end-to-end headline rates, written by `code/rescore.py` |
 | `results/candidate_recall.json` | candidate ceiling (fused top-k before CE), `code/cand_recall.py`, 2,000 questions, both thresholds + 1,500 prefix |
+| `results/e2e_subset.json` | top-5 subset split (49 / 51 etc.), written by `code/diag_e2e.py` from `e2e_pair.jsonl` + `runs_colbert_cbce_2000.jsonl` + qrels |
 | `results/full10k_dense512_noce.jsonl` | 512-token fusion-only rankings for all 10,000 questions (qrels stripped): subset-vs-full check; not listed in `rescore.py`'s `FILES` map, so `rescore.py` ignores it |

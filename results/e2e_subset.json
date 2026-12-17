@@ -1,0 +1,19 @@
+{
+ "n": 100,
+ "primary_in_top5": 49,
+ "any_rel1_in_top5": 53,
+ "subsets": {
+  "primary_in_top5": {
+   "n": 49,
+   "A": 87.8,
+   "B": 77.6,
+   "diff": 10.2
+  },
+  "primary_missing": {
+   "n": 51,
+   "A": 92.2,
+   "B": 64.7,
+   "diff": 27.5
+  }
+ }
+}
