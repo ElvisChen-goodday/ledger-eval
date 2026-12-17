@@ -23,7 +23,7 @@ No benchmark data is included. Every file is JSONL (one JSON object per line, UT
 ```
 
 `relevance`: 0 = not relevant, 1 = contextual mention, 2 = primary source. The qrels list is the set
-of **mined and graded candidate pages** for that query (median 9) — not a full-corpus annotation;
+of **mined and graded candidate pages** for that query (median 8) — not a full-corpus annotation;
 per trec_eval convention, unjudged pages count as irrelevant.
 
 ## `results/runs_*.jsonl` — our rankings (qrels stripped)

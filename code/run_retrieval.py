@@ -24,7 +24,7 @@ ROOT = Path("ledger")
 WORK = ROOT / "work"
 VEC_NAME = "pages_vec.npy"      # 由 CLI 的 vec= 覆盖
 BGE = "BAAI/bge-m3"
-CE_PATH = "D:/RAG/table_qa/models/qwen3_reranker_unified"
+CE_PATH = "models/qwen3_reranker_unified"   # override with env CE_MODEL
 TOK = re.compile(r"[a-z0-9]+")
 
 

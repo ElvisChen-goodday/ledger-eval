@@ -9,9 +9,12 @@ a long-context retrieval/extraction benchmark). It answers three questions:
 3. How much does feeding 5 retrieved pages cost compared with feeding the full report?
 
 **Short answer:** under the convention that reproduces the paper (primary-source pages, rel==2),
-our best configuration beats the paper's strongest baseline on R@1/R@3/R@5/MRR. **The fine-tuned
-reranker is the decisive component (+15.95pp R@5); an off-the-shelf reranker is worse than no
-reranker at all.** End to end, 5 pages cost 19pp versus the full report.
+our best configuration beats the paper's strongest baseline on R@1/R@3/R@5 (our 2,000-question
+subset; the paper's baselines are over 10,000 questions). No MRR or nDCG@10 claim is made: MRR
+does not reproduce even for our ColBERT reimplementation (39.86 vs 47.5) and nDCG@10 sits
+slightly below the paper (37.72 vs 38.3). **The fine-tuned reranker is the decisive component
+(+15.95pp R@5); an off-the-shelf reranker is worse than no reranker at all.** End to end, 5 pages
+cost 19pp versus the full report.
 
 ---
 
@@ -39,11 +42,16 @@ below the no-reranker baseline of 24.26. Fine-tuned on a *different* benchmark (
 reaches 37.10 — **+15.95pp**. A generic reranker reorders by semantic relevance and demotes pages
 that are mostly numeric tables.
 
-**③ Feeding 5 pages costs 19pp.** Same model (Qwen4-35B), same prompt: full report (≈110k tokens)
-scores **90.0%** at ±1%, our top-5 pages (≈6.2k tokens) score **71.0%**. Decomposed: when the
-primary page *is* in the top-5 the gap is still 10.2pp (right page, but 5 pages are not enough);
-when it is missing the gap is 27.5pp. The failure mode shifts too — "wrong row / wrong year"
-accounts for 23% of the 5-page arm versus 7% of the full-report arm.
+**③ Feeding 5 pages costs 19pp.** Same model (Qwen4-35B-A3B served in NVFP4, see note below),
+same prompt: full report (≈110k tokens) scores **90.0%** at ±1%, our top-5 pages (≈6.2k tokens)
+score **71.0%**. Decomposed: when the primary page *is* in the top-5 the gap is still 10.2pp
+(right page, but 5 pages are not enough); when it is missing the gap is 27.5pp. Error magnitudes
+shift too: answers with relative error in the 10%–10× bucket (`score_e2e.py`'s proxy for "wrong
+row / wrong year") go from 7/100 to 23/100 (79% vs 70% of each arm's misses).
+
+Model note: Qwen4-35B-A3B here is the NVFP4 checkpoint
+[RadixArk/Qwen4-35B-A3B-NVFP4](https://huggingface.co/RadixArk/Qwen4-35B-A3B-NVFP4) (quantized
+from [Qwen/Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B)).
 
 ## Repository layout
 
@@ -68,6 +76,7 @@ python code/fetch.py
 python code/build_pages.py         # .mmd -> page jsonl, plus a qrels alignment check (expect 0 missing)
 
 # 2) dense index + retrieval
+export CE_MODEL=/path/to/qwen3_reranker_unified   # fine-tuned Qwen3-Reranker-0.6B directory
 python code/run_retrieval.py encode 1536
 python code/run_retrieval.py search 2000 ce=1 celimit=2000 cand=80 \
         vec=pages_vec_1536.npy tag=_v1536ce80
@@ -80,8 +89,15 @@ python code/search_colbert.py 2000 ce=1 cand=30 tag=_cbce
 python code/rescore.py --runs results --queries ledger/work/queries.jsonl
 ```
 
-`rescore.py` is the script that produced `results/metrics.json` — **every number in this repository
-can be recomputed that way**; nothing is hand-entered.
+`rescore.py` is the script that produced `results/metrics.json` (the main tables and the
+end-to-end headline rates). Other numbers in `RESULTS.md` come from `code/score_e2e.py` (paired
+counts, error buckets), `code/diag_e2e.py` (top-5 subset split), `code/cand_recall.py`
+(`results/candidate_recall.json`) and `results/full10k_dense512_noce.jsonl` (subset-vs-full
+check). Latency and page-token figures are single-machine measurements, not script output.
+
+The end-to-end script talks to any OpenAI-compatible server serving Qwen4-35B-A3B:
+`Q4_BASE=http://host:8000/v1 Q4_KEY=... python code/e2e_pair.py` (set `Q4_MODEL` if the served
+model name differs).
 
 ### Official labels: fallback path
 
@@ -106,16 +122,21 @@ with open("ledger/work/queries.jsonl", "w", encoding="utf-8") as g:
 
 ## Limitations
 
-- **2,000 of 10,000 questions.** The subset is representative (no-CE arm: 15.37 subset vs 15.39
-  full set), but absolute numbers must be labelled as a subset.
-- MRR could not be aligned with the paper (their 47.5 lies outside both our rel==2 value of 44.95
-  and rel≥1 value of 50.50), so **no strong MRR claim**.
+- **2,000 of 10,000 questions.** The subset tracks the full set on the one arm run at full scale
+  (512-token fusion-only, rel≥1: 15.37 vs 15.39; rel==2: 22.17 vs 22.42 —
+  `results/full10k_dense512_noce.jsonl`), but absolute numbers must be labelled as a subset.
+- MRR could not be aligned with the paper: its 47.5 lies outside both our ColBERT rel==2 value
+  (39.86) and its rel≥1 value (45.08), so **no MRR claim**; nDCG@10 is slightly below the paper
+  (37.72 vs 38.3).
 - Latency: ~2.1 s/query for the two-stage stack, roughly 24× the paper's ColBERT (87 ms, 4 GPUs);
   the ColBERT index is 9.09 GB.
-- The end-to-end paired experiment covers 100 questions and a single model (Qwen4-35B).
-- LEDGER contains almost no arithmetic (1.3% of questions use calculation words, 0.2% require
-  combining two line items); it is not interchangeable with benchmarks where every question needs
-  a formula.
+- The end-to-end paired experiment covers 100 questions and a single model (Qwen4-35B-A3B
+  NVFP4).
+- Pages are truncated at 1,536 bge-m3 tokens when encoded/reranked; that fully covers 88.4% of
+  pages (median page 1,000 tokens, p99 2,629), so 11.6% lose their tail.
+- LEDGER contains almost no arithmetic (1.4% of questions contain a calculation word, 0.2% carry
+  a derived/combined XBRL tag — `code/diag_nature.py`); it is not interchangeable with benchmarks
+  where every question needs a formula.
 
 ## Licence
 

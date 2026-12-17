@@ -3,16 +3,26 @@
 Data: [LEDGER](https://github.com/artefactory/LEDGER) (arXiv 2606.13100) eval split — 494 annual
 reports, 47,820 pages, evaluated on a **2,000-question subset**.
 
-Every table below is reproducible from `results/*.jsonl` plus the official qrels via
-`code/rescore.py`; no number is typed by hand.
+Provenance: the §3–§4 tables and the end-to-end headline rates come from `code/rescore.py`
+(which writes `results/metrics.json`) using the shipped rankings, `results/e2e_pair.jsonl` and
+the official qrels. The paired counts and error buckets in §5 come from `code/score_e2e.py`,
+the top-5 subset split from `code/diag_e2e.py`, the candidate ceiling from `code/cand_recall.py`
+(`results/candidate_recall.json`), and the full-scale representativeness check from
+`results/full10k_dense512_noce.jsonl`. Latency (§8) and page token-length figures are
+single-machine measurements, not produced by a shipped script.
 
 ## TL;DR
 
 **Under the convention that reproduces the paper (primary-source pages, rel==2), our best
-configuration beats the paper's strongest baseline (ColBERT) on R@1, R@3, R@5 and MRR. The
-fine-tuned reranker is the decisive component (+15.95pp R@5); an off-the-shelf reranker is worse
-than no reranker at all. End to end, feeding the retrieved 5 pages scores 19pp below feeding the
-full report (71% vs 90%), and 10pp of that loss remains even when the right page was retrieved.**
+configuration beats the paper's strongest baseline (ColBERT) on R@1, R@3, R@5 — on our
+2,000-question subset, while the paper's baselines are over 10,000 questions. The fine-tuned
+reranker is the decisive component (+15.95pp R@5); an off-the-shelf reranker is worse than no
+reranker at all. End to end, feeding the retrieved 5 pages scores 19pp below feeding the full
+report (71% vs 90%), and 10pp of that loss remains even when the right page was retrieved.**
+
+We make **no MRR or nDCG@10 claim**: MRR does not reproduce even for our own ColBERT
+reimplementation (39.86 vs the paper's 47.5) and nDCG@10 is slightly below the paper (37.72 vs
+38.3).
 
 ## 1. Task and protocol
 
@@ -21,8 +31,8 @@ full report (71% vs 90%), and 10pp of that loss remains even when the right page
 | Task | Page-level KPI retrieval: (question, report) → rank all pages of that report |
 | Corpus | `.mmd` split on `<--- Page Split --->`; **doc_id = `<EXCHANGE>_<TICKER>_<YEAR>/page_NNNN`** (0-based) |
 | Alignment check | 494 reports / 47,820 pages (matches the paper's eval page count); missing qrels entries: **0** |
-| Report size | 96.8 pages on average (median 124) |
-| Relevance | TREC graded qrels 0/1/2; median 9 judged pages per query, of which **rel≥1 median 4** and **rel==2 (primary source) median 2** |
+| Report size | 96.8 pages on average (median 100) |
+| Relevance | TREC graded qrels 0/1/2; median 8 judged pages per query, of which **rel≥1 median 4** and **rel==2 (primary source) median 2** |
 | Metrics | R@1/3/5, MRR, nDCG@5/10 (trec_eval semantics — Recall is the *fraction of relevant pages retrieved*, not hit rate) |
 
 ## 2. Metric convention: the paper's Recall@k counts primary-source pages
@@ -104,11 +114,13 @@ Split by whether a primary-source page made it into the top 5:
 - **+27.5pp** — the extra cost of a retrieval miss; B still reaches 64.7% because rel=1 pages
   often contain the number too.
 
-Error shape: "wrong row / wrong year (10%–10×)" accounts for **23%** of arm B versus 7% of arm A.
-**Once evidence is compressed into 5 pages, the dominant failure changes from "not found" to
-"wrong line selected".**
+Error shape (`code/score_e2e.py` on `results/e2e_pair.jsonl`): the relative-error bucket
+10%–10× — the script's proxy for "wrong row / wrong year" — holds **23 of 100** arm-B answers
+versus **7 of 100** arm-A answers (79% vs 70% of each arm's misses). The 5-page arm's extra
+misses are concentrated there: 19 more misses overall (10 → 29), 16 more in this bucket (7 → 23).
+The bucket is an error-magnitude proxy, not an observed "which row was read" label.
 
-> Pitfall: Qwen4 enables thinking by default; with `max_tokens=256` the reasoning fills the budget
+> Pitfall: Qwen4-35B-A3B enables thinking by default; with `max_tokens=256` the reasoning fills the budget
 > and `content` comes back empty (44% empty replies, initially misread as "retrieval failure").
 > Fix: send `chat_template_kwargs={"enable_thinking": False}`, use `max_tokens≥512`, and fall back
 > to `reasoning_content` when `content` is empty.
@@ -117,11 +129,16 @@ Error shape: "wrong row / wrong year (10%–10×)" accounts for **23%** of arm B
 
 | Variable | Change | R@5 (rel==2) |
 |---|---|---|
-| Dense encoding length | 512 → 1536 (covers p99; median page is 956 tokens) | 15.37 → 16.75 (+1.38) |
+| Dense encoding length\* | 512 → 1536 (bge-m3 tokens: median 1,000/page, p99 2,629) | 15.37 → 16.75 (+1.38) |
 | Candidate depth | 30 → 80 (what the CE sees) | 37.10 → 41.45 (+4.35) |
 | CE fine-tuning | base → our fine-tuned checkpoint | 21.15 → 37.10 (**+15.95**) |
 | Using CE at all | none → fine-tuned CE | 24.26 → 37.10 (+12.84) |
 | Two-stage retrieval | CE(80) → ColBERT → CE(30) | 41.45 → 42.42 (+0.97, at half the latency) |
+
+\*Measured under **rel≥1**, not rel==2: the 512-token arm is a fusion-only 10,000-question run
+(`results/full10k_dense512_noce.jsonl`: first 2,000 questions → 15.37; full 10,000 → 15.39;
+rel==2 on the same split: 22.17 → 22.42), and 16.75 is the `rel>=1` "Fusion, no CE" row of §4.
+The 1,536 limit fully covers 88.4% of pages; 11.6% are truncated.
 
 Candidate ceiling (`results/candidate_recall.json`, 2,000 questions, fused ranking without CE,
 `rel>=1`): 49.21% at k=30, 68.11% at k=80, 71.14% at k=120 — depth saturates around 80 (the
@@ -134,7 +151,7 @@ keeps the first-1,500 prefix (48.85% / 68.02% / 71.27%), the figures an earlier 
 | Attempt | Outcome |
 |---|---|
 | Off-the-shelf Qwen3-Reranker-0.6B | **Worse than no reranker** (R@5 21.15 vs 24.26) — a generic reranker demotes numeric pages |
-| Dense encoding 512 → 1536 | Only +1.38pp — encoding length was never the bottleneck |
+| Dense encoding 512 → 1536 | Only +1.38pp (rel≥1) — encoding length was never the bottleneck |
 | Candidate depth 80 → 120 | Ceiling gains only +3.0pp (`rel>=1`: 68.11 → 71.14; `rel==2`: 92.31 → 96.20); diminishing returns |
 | ColBERT as the retriever only | R@5 36.87, **below** fusion + fine-tuned CE (41.45) |
 
@@ -150,19 +167,28 @@ keeps the first-1,500 prefix (48.85% / 68.02% / 71.27%), the figures an earlier 
 
 ColBERT index build: 47,820 pages / 19.7 minutes / 9.09 GB fp16.
 
+Latency figures are single-machine measurements from the author's run logs (one RTX 5070 Ti
+class GPU); no script in this repo re-measures them.
+
 ## 9. Limitations
 
-- **2,000 of 10,000 questions only.** The subset is representative (no-CE arm: 15.37 subset vs
-  15.39 full set), but absolute numbers must be labelled as a subset.
-- The end-to-end paired experiment has **100 questions** and a single model (Qwen4-35B), with no
+- **2,000 of 10,000 questions only.** On the one arm run at full scale (512-token fusion-only,
+  rel≥1) the subset tracks the full set: 15.37 vs 15.39 (rel==2: 22.17 vs 22.42) —
+  `results/full10k_dense512_noce.jsonl`. Absolute numbers must still be labelled as a subset.
+- The end-to-end paired experiment has **100 questions** and a single model (Qwen4-35B-A3B
+  NVFP4), with no
   cross-model check; arm A sends ~420k characters per call.
-- MRR could not be aligned with the paper, so no strong claim is made on it.
+- MRR could not be aligned with the paper: its 47.5 lies outside both our ColBERT rel==2 value
+  (39.86) and its rel≥1 value (45.08), so no MRR claim is made; nDCG@10 is slightly below the
+  paper (37.72 vs 38.3).
+- Pages are encoded/reranked with a 1,536-token limit (bge-m3 median page 1,000 tokens, p99
+  2,629); 11.6% of pages are truncated at 1,536.
 - Latency is ~24× the paper's ColBERT (though 2× faster than our own CE(80)).
 - Our ColBERT reproduction is a single-GPU implementation; its throughput is not comparable to the
   official 4-GPU setup.
-- LEDGER contains almost no arithmetic (1.3% of questions use calculation words, 0.2% require
-  combining two line items), so it is **not** interchangeable with benchmarks where 100% of
-  questions require a formula.
+- LEDGER contains almost no arithmetic (1.4% of questions contain a calculation word, 0.2%
+  carry a derived/combined XBRL tag — `code/diag_nature.py`), so it is **not** interchangeable
+  with benchmarks where 100% of questions require a formula.
 
 ## 10. Reproduce
 
@@ -189,5 +215,6 @@ python code/cand_recall.py 2000              # -> results/candidate_recall.json
 | `results/runs_colbert_cb_2000.jsonl` | ColBERT only |
 | `results/runs_colbert_cbce_2000.jsonl` | ColBERT → CE two-stage |
 | `results/e2e_pair.jsonl` | end-to-end paired experiment (A full report / B top-5, 100 each) |
-| `results/metrics.json` | every number above, recomputed by `code/rescore.py` |
+| `results/metrics.json` | §3/§4 retrieval tables + end-to-end headline rates, written by `code/rescore.py` |
 | `results/candidate_recall.json` | candidate ceiling (fused top-k before CE), `code/cand_recall.py`, 2,000 questions, both thresholds + 1,500 prefix |
+| `results/full10k_dense512_noce.jsonl` | 512-token fusion-only rankings for all 10,000 questions (qrels stripped): subset-vs-full check; name is outside the `runs_*.jsonl` glob so `rescore.py` ignores it |
