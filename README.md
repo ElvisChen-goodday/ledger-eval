@@ -9,16 +9,23 @@ a long-context retrieval/extraction benchmark). It answers three questions:
 3. How much does feeding 5 retrieved pages cost compared with feeding the full report?
 
 **Short answer:** under the convention that reproduces the paper (primary-source pages, rel==2),
-our best configuration beats the paper's strongest baseline on R@1/R@3/R@5 (our 2,000-question
-subset; the paper's baselines are over 10,000 questions). No MRR or nDCG@10 claim is made: MRR
-does not reproduce even for our ColBERT reimplementation (39.86 vs 47.5) and nDCG@10 sits
-slightly below the paper (37.72 vs 38.3). **The fine-tuned reranker is the decisive component
-(+15.95pp R@5); an off-the-shelf reranker is worse than no reranker at all.** End to end, 5 pages
-cost 19pp versus the full report.
+the configuration selected on our 2,000-question eval subset reaches R@5 42.42 (R@1 16.55,
+R@3 32.93). This is **exploratory**: candidate depth and architecture were compared and selected
+on the same 2,000 questions; there is no separate dev/held-out split. The paper's 37.0 R@5 is
+over 10,000 questions, so this is not a matched comparison and does not establish held-out
+superiority. No MRR or nDCG@10 claim is made: MRR does not reproduce even for our ColBERT
+reimplementation (39.86 vs 47.5) and nDCG@10 sits slightly below the paper (37.72 vs 38.3).
+**The fine-tuned reranker is the decisive component (+15.95pp R@5); an off-the-shelf reranker
+is worse than no reranker at all.** End to end, 5 pages cost 19pp versus the full report.
 
 ---
 
-## Main results (2,000 questions, rel==2 = paper convention)
+## Main results (exploratory; 2,000 questions, rel==2 = paper convention)
+
+> **Exploratory, not held-out.** All six arms were compared on the same 2,000-question eval
+> subset; `cand=30`/`80` and the two-stage `ColBERT → CE(30)` choice were selected on this
+> subset. The selected row is a post-selection result for this subset, not an untouched test
+> estimate.
 
 | Configuration | R@1 | R@3 | R@5 | MRR | nDCG@5 | hit@5 |
 |---|---|---|---|---|---|---|
@@ -129,13 +136,21 @@ with open("ledger/work/queries.jsonl", "w", encoding="utf-8") as g:
 - **2,000 of 10,000 questions.** The subset tracks the full set on the one arm run at full scale
   (512-token fusion-only, rel≥1: 15.37 vs 15.39; rel==2: 22.17 vs 22.42 —
   `results/full10k_dense512_noce.jsonl`), but absolute numbers must be labelled as a subset.
+- **Configuration selection is not held-out.** `cand=30`/`80`, CE base/tuned, ColBERT-only and
+  the two-stage `ColBERT → CE(30)` choice were compared on the same 2,000 eval questions used
+  for the headline; no separate dev split was used. The selected configuration is therefore
+  post-selection and should be treated as exploratory until confirmed on a separate held-out
+  split. The paper's baselines are over 10,000 questions, so the R@5 comparison is cross-subset,
+  not matched.
 - MRR could not be aligned with the paper: its 47.5 lies outside both our ColBERT rel==2 value
   (39.86) and its rel≥1 value (45.08), so **no MRR claim**; nDCG@10 is slightly below the paper
   (37.72 vs 38.3).
 - Latency: ~2.1 s/query for the two-stage stack, roughly 24× the paper's ColBERT (87 ms, 4 GPUs);
   the ColBERT index is 9.09 GB.
 - The end-to-end paired experiment covers 100 questions and a single model (Qwen4-35B-A3B
-  NVFP4).
+  NVFP4). The 100 questions are the first 100 of the same 2,000-question eval file, and arm B
+  uses top-5 pages from the configuration selected on that subset; the 19pp gap is an internal
+  paired contrast, not a held-out generalization estimate.
 - Pages are truncated at 1,536 bge-m3 tokens when encoded/reranked; that fully covers 88.4% of
   pages (median page 1,000 tokens, p99 2,629), so 11.6% lose their tail.
 - LEDGER contains almost no arithmetic (1.4% of questions contain a calculation word, 0.2% carry

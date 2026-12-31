@@ -15,12 +15,14 @@ checks).
 
 ## TL;DR
 
-**Under the convention that reproduces the paper (primary-source pages, rel==2), our best
-configuration beats the paper's strongest baseline (ColBERT) on R@1, R@3, R@5 — on our
-2,000-question subset, while the paper's baselines are over 10,000 questions. The fine-tuned
-reranker is the decisive component (+15.95pp R@5); an off-the-shelf reranker is worse than no
-reranker at all. End to end, feeding the retrieved 5 pages scores 19pp below feeding the full
-report (71% vs 90%), and 10pp of that loss remains even when the right page was retrieved.**
+**Under the convention that reproduces the paper (primary-source pages, rel==2), the
+configuration selected on our 2,000-question eval subset reaches R@5 42.42 (R@1 16.55, R@3
+32.93). This is exploratory: candidate depth and architecture were compared and selected on
+the same 2,000 questions; there is no separate dev/held-out split. The paper's baselines are
+over 10,000 questions and the comparison is not matched. The fine-tuned reranker is the
+decisive component (+15.95pp R@5); an off-the-shelf reranker is worse than no reranker at
+all. End to end, feeding the retrieved 5 pages scores 19pp below feeding the full report
+(71% vs 90%), and 10pp of that loss remains even when the right page was retrieved.**
 
 We make **no MRR or nDCG@10 claim**: MRR does not reproduce even for our own ColBERT
 reimplementation (39.86 vs the paper's 47.5) and nDCG@10 is slightly below the paper (37.72 vs
@@ -54,7 +56,12 @@ Scoring against rel≥1 understates our own numbers by roughly 12pp, which is en
 lead into a 7pp deficit. MRR does not line up cleanly (the paper's 47.5 sits outside both our
 rel==2 value of 39.86 and our rel≥1 value of 45.08), so **we make no strong MRR claim**.
 
-## 3. Main results (2,000 questions, rel==2 = paper convention)
+## 3. Main results (exploratory; 2,000 questions, rel==2 = paper convention)
+
+> **Exploratory, not held-out.** All six arms were compared on the same 2,000-question eval
+> subset; `cand=30`/`80` and the two-stage `ColBERT → CE(30)` choice were selected on this
+> subset. The selected row is a post-selection result for this subset, not an untouched test
+> estimate.
 
 | Configuration | R@1 | R@3 | R@5 | MRR | nDCG@5 | nDCG@10 | hit@5 |
 |---|---|---|---|---|---|---|---|
@@ -137,6 +144,9 @@ The bucket is an error-magnitude proxy, not an observed "which row was read" lab
 | Using CE at all | none → fine-tuned CE | 24.26 → 37.10 (+12.84) |
 | Two-stage retrieval | CE(80) → ColBERT → CE(30) | 41.45 → 42.42 (+0.97, at half the latency) |
 
+These ablations are exploratory and share the same 2,000-question eval subset used for
+selection; they are not independent confirmation of the selected configuration.
+
 \*Measured under **rel≥1**, not rel==2: the 512-token arm is a fusion-only 10,000-question run
 (`results/full10k_dense512_noce.jsonl`: first 2,000 questions → 15.37; full 10,000 → 15.39;
 rel==2 on the same split: 22.17 → 22.42), and 16.75 is the `rel>=1` "Fusion, no CE" row of §4.
@@ -177,9 +187,17 @@ class GPU); no script in this repo re-measures them.
 - **2,000 of 10,000 questions only.** On the one arm run at full scale (512-token fusion-only,
   rel≥1) the subset tracks the full set: 15.37 vs 15.39 (rel==2: 22.17 vs 22.42) —
   `results/full10k_dense512_noce.jsonl`. Absolute numbers must still be labelled as a subset.
+- **Configuration selection is not held-out.** `cand=30`/`80`, CE base/tuned, ColBERT-only and
+  the two-stage `ColBERT → CE(30)` choice were compared on the same 2,000 eval questions used
+  for the headline; no separate dev split was used. The selected configuration is post-selection
+  and should be treated as exploratory until confirmed on a separate held-out split. The paper's
+  baselines are over 10,000 questions, so the R@5 comparison is cross-subset, not matched.
 - The end-to-end paired experiment has **100 questions** and a single model (Qwen4-35B-A3B
   NVFP4), with no
-  cross-model check; arm A sends ~420k characters per call.
+  cross-model check; arm A sends ~420k characters per call. The 100 questions are the first 100
+  of the same 2,000-question eval file, and arm B uses top-5 pages from the configuration
+  selected on that subset; the 19pp gap is an internal paired contrast, not a held-out
+  generalization estimate.
 - MRR could not be aligned with the paper: its 47.5 lies outside both our ColBERT rel==2 value
   (39.86) and its rel≥1 value (45.08), so no MRR claim is made; nDCG@10 is slightly below the
   paper (37.72 vs 38.3).
