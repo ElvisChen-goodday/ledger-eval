@@ -131,6 +131,16 @@ with open("ledger/work/queries.jsonl", "w", encoding="utf-8") as g:
             g.write(json.dumps(r, ensure_ascii=False) + "\n")
 ```
 
+## Audit artifacts
+
+Retrospective application of the [Financial RAG Evaluation & Audit Framework](https://github.com/ElvisChen-goodday/financial-rag-eval):
+
+- [Evaluation Card](docs/evaluation-card.md) — claim, population, configuration, paired decision and boundaries
+- [Claim Register](docs/claim-register.csv) — claim → artifact → verifier → limitation
+- [G0–G5 Gap Audit](docs/gap-audit.md) — what is supported by shipped artifacts vs what remains partial
+
+These documents do not change the reported results.
+
 ## Limitations
 
 - **2,000 of 10,000 questions.** The subset tracks the full set on the one arm run at full scale
